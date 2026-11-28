@@ -4,9 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Termómetro Govee</title>
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<!-- Sin modo "app web": abierta desde el ícono debe seguir en Safari, donde corre la extensión Beacio. -->
 <meta name="apple-mobile-web-app-title" content="Termómetro">
 <meta name="theme-color" content="#14110f">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2">
@@ -374,7 +372,13 @@ async function conectar() {
   errorBT = null;
   activarAvisos().catch(() => {});
   mantenerPantalla();
-  if (!bt) { errorBT = "Este navegador no tiene Bluetooth. Abre la página en Safari con la extensión Beacio activada."; log(errorBT); return actualizar(); }
+  if (!bt) {
+    const appWeb = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+    errorBT = appWeb
+      ? "Abierta como app web no hay Bluetooth: las extensiones de Safari no funcionan aquí. Vuelve a agregarla a la pantalla de inicio con «Abrir como app web» desactivado."
+      : "Este navegador no tiene Bluetooth. Abre la página en Safari con la extensión Beacio activada.";
+    log(errorBT); return actualizar();
+  }
   bt.removeEventListener("advertisementreceived", alAnuncio);
   bt.addEventListener("advertisementreceived", alAnuncio);
   if (bt.requestLEScan) {
