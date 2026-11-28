@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101214">
+<title>Meat Master · Diagnóstico BLE</title>
+<style>
+:root{color-scheme:dark;--bg:#101214;--panel:#1b2024;--line:#343c41;--muted:#9ba5aa;--orange:#ff8a24;--green:#51d69a;--red:#ff6961}
+*{box-sizing:border-box}body{margin:0;padding:calc(18px + env(safe-area-inset-top)) 16px 30px;background:var(--bg);color:#f5f5f3;font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-width:680px;margin-inline:auto}
+.brand{font-size:14px;font-weight:900;letter-spacing:2px;color:var(--orange)}h1{font-size:26px;margin:10px 0 4px}.sub{font-size:12px;color:var(--muted);margin-bottom:18px}
+.notice{background:#302519;border:1px solid #684523;border-radius:12px;padding:12px;font-size:12px;line-height:1.5;color:#ffdbb7;margin-bottom:14px}
+button{border:0;border-radius:12px;padding:14px 16px;font-size:13px;font-weight:800;width:100%;background:var(--orange);color:#21150b;margin:5px 0}
+button.secondary{background:#2a3136;color:white;border:1px solid #424b50}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
+.label{font-size:10px;letter-spacing:1px;color:var(--muted);font-weight:800;margin-bottom:8px}
+#status{font-size:13px;line-height:1.5}#log{white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.55 ui-monospace,SFMono-Regular,monospace;color:#d3dadd;max-height:48vh;overflow:auto}
+.good{color:var(--green)}.bad{color:var(--red)}.muted{color:var(--muted)}
+.small{font-size:11px;color:var(--muted);line-height:1.5}
+</style>
+</head>
+<body>
+<div class="brand">MEAT MASTER / H5182</div>
+<h1>Diagnóstico Bluetooth</h1>
+<div class="sub">Prueba de conexión y recepción · sin enviar comandos</div>
+<div class="notice">Esta página solo conecta, lee la versión del protocolo e intenta escuchar las características que anuncian Notify. No modifica ajustes ni envía comandos al termómetro.</div>
+<button id="connect">CONECTAR Govee H5182</button>
+<button id="disconnect" class="secondary" disabled>DESCONECTAR</button>
+<div class="card"><div class="label">ESTADO</div><div id="status">Esperando conexión. Abre esta página en Safari normal con beacio activado y permiso para este sitio.</div></div>
+<div class="card"><div class="label">REGISTRO TÉCNICO</div><div id="log">Listo. Pulsa “Conectar Govee H5182”.</div></div>
+<div class="small">Si Safari indica que Bluetooth no está disponible, revisa que beacio esté activado para este sitio y que la página esté abierta en Safari, no en un navegador integrado.</div>
+<script>
+const SERVICE='00010203-0405-0607-0809-0a0b0c0d1910';
+const INTERNAL='494e5445-4c4c-495f-524f-434b535f4857';
+const EXTRA='02f00000-0000-0000-0000-00000000fe00';
+const UUIDS=[
+ ['canal principal 2B10',SERVICE,'00010203-0405-0607-0809-0a0b0c0d2b10','notify'],
+ ['protocolo 2B12',SERVICE,'00010203-0405-0607-0809-0a0b0c0d2b12','read'],
+ ['servicio interno 2011',INTERNAL,'494e5445-4c4c-495f-524f-434b535f2011','notify'],
+ ['servicio interno 2012',INTERNAL,'494e5445-4c4c-495f-524f-434b535f2012','notify'],
+ ['servicio interno 2013',INTERNAL,'494e5445-4c4c-495f-524f-434b535f2013','notify'],
+ ['servicio adicional FF02',EXTRA,'02f00000-0000-0000-0000-00000000ff02','notify']
+];
+let device=null,server=null,active=[];
+const $=id=>document.getElementById(id);
+function log(s){$('log').textContent+=`\n${new Date().toLocaleTimeString()}  ${s}`;$('log').scrollTop=$('log').scrollHeight}
+function status(s){$('status').textContent=s}
+function hex(buf){return [...new Uint8Array(buf)].map(x=>x.toString(16).padStart(2,'0')).join(' ').toUpperCase()}
+async function connect(){
+ $('connect').disabled=true;
+ try{
+  if(!navigator.bluetooth) throw new Error('Safari no expone Web Bluetooth. Comprueba beacio y el permiso para este sitio.');
+  status('Solicitando selección del termómetro…');
+  device=await navigator.bluetooth.requestDevice({
+   filters:[{namePrefix:'Govee_H5182'}],
+   optionalServices:[SERVICE,INTERNAL,EXTRA]
+  });
+  log('Dispositivo seleccionado: '+device.name);
+  device.addEventListener('gattserverdisconnected',()=>{status('Desconectado.');log('GATT desconectado.');$('disconnect').disabled=true;$('connect').disabled=false;active=[]});
+  status('Conectando con '+device.name+'…');
+  server=await device.gatt.connect();
+  log('Conexión GATT establecida.');
+  $('disconnect').disabled=false;
+  for(const [label,suuid,cuuid,mode] of UUIDS){
+   try{
+    const svc=await server.getPrimaryService(suuid);
+    const ch=await svc.getCharacteristic(cuuid);
+    if(mode==='read'){
+     const v=await ch.readValue();log(label+' leído: '+hex(v.buffer));
+    }else{
+     await ch.startNotifications();
+     ch.addEventListener('characteristicvaluechanged',e=>log(label+' NOTIFY: '+hex(e.target.value.buffer)));
+     active.push(label);log(label+': escucha activada.');
+    }
+   }catch(e){log(label+': no disponible / no se pudo activar ('+e.message+').')}
+  }
+  status('Conectado a '+device.name+'. Escuchas activas: '+active.length+'. Espera unos segundos y revisa el registro.');
+  log('Prueba terminada. No se enviaron comandos.');
+ }catch(e){status('No se pudo completar: '+e.message);log('ERROR: '+e.name+' — '+e.message);}
+ finally{$('connect').disabled=false}
+}
+async function disconnect(){try{if(device?.gatt?.connected)device.gatt.disconnect()}catch(e){log(e.message)}}
+$('connect').addEventListener('click',connect);
+$('disconnect').addEventListener('click',disconnect);
+</script>
+</body></html>
