@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Termómetro Govee</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Termómetro">
+<meta name="theme-color" content="#14110f">
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='40' fill='%2314110f'/%3E%3Ctext x='90' y='125' font-size='110' text-anchor='middle'%3E%F0%9F%8C%A1%EF%B8%8F%3C/text%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #14110f; --panel: #1f1a17; --panel2: #2a2420; --text: #f3ece6; --muted: #a89a8f;
+    --p1: #ff7a45; --p2: #4fc3f7; --ok: #66d17a; --warn: #ffc24b; --hot: #ff4d4d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, "Segoe UI", sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+  h1 { font-size: 1.3rem; margin: 0; }
+  .estado { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .9rem; }
+  .punto { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+  .punto.ok { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .punto.mal { background: var(--hot); }
+  .controles { display: flex; gap: 8px; align-items: center; }
+  button, select, input { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid #3a322c; border-radius: 10px; padding: 8px 12px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  .sondas { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+  .sonda { background: var(--panel); border-radius: 18px; padding: 20px; border-top: 4px solid var(--c); position: relative; }
+  .sonda.alerta { animation: latido 1s infinite; }
+  @keyframes latido { 50% { background: #4a1f1a; } }
+  .sonda h2 { margin: 0 0 4px; font-size: 1rem; color: var(--c); display: flex; justify-content: space-between; }
+  .temp { font-size: clamp(3.5rem, 12vw, 5.5rem); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; margin: 8px 0; }
+  .temp small { font-size: .4em; color: var(--muted); font-weight: 400; }
+  .temp.vacia { font-size: 1.6rem; color: var(--muted); font-weight: 400; padding: 22px 0; }
+  .barra { height: 10px; background: var(--panel2); border-radius: 6px; overflow: hidden; margin: 10px 0; }
+  .barra div { height: 100%; background: var(--c); width: 0; transition: width .6s; }
+  .info { display: flex; justify-content: space-between; color: var(--muted); font-size: .9rem; min-height: 1.4em; }
+  .objetivo { display: grid; grid-template-columns: 1fr 90px; gap: 8px; margin-top: 14px; }
+  .objetivo label { grid-column: 1 / -1; font-size: .85rem; color: var(--muted); }
+  .chip { font-size: .75rem; color: var(--muted); background: var(--panel2); padding: 2px 8px; border-radius: 99px; font-weight: 400; }
+  .grafico { background: var(--panel); border-radius: 18px; padding: 16px; margin-top: 16px; }
+  .grafico header { margin: 0 0 8px; }
+  .grafico h3 { margin: 0; font-size: 1rem; }
+  canvas { width: 100%; height: 260px; display: block; }
+  .aviso { background: #3a2a14; color: var(--warn); padding: 12px 16px; border-radius: 12px; margin-bottom: 16px; display: none; }
+  .aviso.ver { display: block; }
+  .pie { color: var(--muted); font-size: .8rem; margin-top: 16px; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>🌡️ Termómetro de cocina</h1>
+      <div class="estado"><span class="punto" id="punto"></span><span id="estadoTxt">Conectando con el servidor…</span></div>
+    </div>
+    <div class="controles">
+      <select id="selDispositivo" hidden></select>
+      <button id="btnUnidad" title="Cambiar unidad">°C</button>
+      <button id="btnConectar" title="Buscar el termómetro por Bluetooth">📡 Conectar</button>
+      <button id="btnSonido" title="Activar sonido y avisos">🔕 Activar avisos</button>
+    </div>
+  </header>
+
+  <div class="aviso" id="aviso"></div>
+
+  <section class="sondas" id="sondas"></section>
+
+  <section class="grafico">
+    <header>
+      <h3>Historial</h3>
+      <select id="selRango">
+        <option value="900">15 min</option>
+        <option value="3600" selected>1 hora</option>
+        <option value="10800">3 horas</option>
+        <option value="21600">6 horas</option>
+      </select>
+    </header>
+    <canvas id="canvas"></canvas>
+  </section>
+
+  <details class="pie" id="detRegistro"><summary>Registro técnico</summary><pre id="log" style="text-align:left;white-space:pre-wrap;word-break:break-all;max-height:240px;overflow:auto"></pre><button id="btnCopiar">Copiar registro</button></details>
+  <p class="pie">Lee el termómetro directo por Bluetooth (Safari + Beacio) · Deja la pantalla encendida mientras cocinas.</p>
+</main>
+
+<template id="tplSonda">
+  <article class="sonda">
+    <h2><span class="titulo"></span><span class="chip alarmaDisp" title="Alarma configurada en el propio termómetro"></span></h2>
+    <div class="temp"></div>
+    <div class="barra"><div></div></div>
+    <div class="info"><span class="falta"></span><span class="eta"></span></div>
+    <div class="objetivo">
+      <label>Temperatura objetivo</label>
+      <select class="preset"></select>
+      <input class="valor" type="number" step="1" min="0" max="300">
+    </div>
+  </article>
+</template>
+
+<script>
+const PRESETS = [
+  ["Vacuno · jugoso", 52], ["Vacuno · a punto", 57], ["Vacuno · tres cuartos", 63], ["Vacuno · bien cocido", 71],
+  ["Cerdo", 63], ["Cerdo · bien cocido", 71], ["Pollo / pavo", 74], ["Cordero · a punto", 60],
+  ["Pescado", 60], ["Carne molida", 71], ["Personalizado", null],
+];
+const COLORES = ["--p1", "--p2"];
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+const guardado = (() => { try { return JSON.parse(localStorage.getItem("govee-h5182") || "{}"); } catch { return {}; } })();
+const cfg = Object.assign({ unidad: "C", objetivos: [57, 74], presets: [1, 6] }, guardado);
+const guardar = () => { try { localStorage.setItem("govee-h5182", JSON.stringify(cfg)); } catch {} };
+
+let avisosActivos = false, audio = null;
+let dispositivos = [], actual = null;
+const historial = {};          // direccion -> [[t, p1, p2], ...]
+let ultimoT = 0;
+const yaAviso = [{}, {}];      // por sonda: {previo: bool, listo: bool}
+
+// ---------- unidades ----------
+const aUnidad = c => c == null ? null : cfg.unidad === "F" ? c * 9 / 5 + 32 : c;
+const deUnidad = v => cfg.unidad === "F" ? (v - 32) * 5 / 9 : v;
+const fmt = (c, d = 1) => c == null ? "—" : aUnidad(c).toFixed(d) + "°";
+
+// ---------- tarjetas ----------
+const contSondas = document.getElementById("sondas");
+const tarjetas = [0, 1].map(i => {
+  const el = document.getElementById("tplSonda").content.firstElementChild.cloneNode(true);
+  el.style.setProperty("--c", `var(${COLORES[i]})`);
+  el.querySelector(".titulo").textContent = `Sonda ${i + 1}`;
+  const sel = el.querySelector(".preset"), inp = el.querySelector(".valor");
+  PRESETS.forEach(([n, t], k) => sel.add(new Option(t ? `${n} (${Math.round(aUnidad(t))}°)` : n, k)));
+  sel.value = cfg.presets[i];
+  sel.onchange = () => {
+    cfg.presets[i] = +sel.value;
+    const t = PRESETS[sel.value][1];
+    if (t != null) cfg.objetivos[i] = t;
+    resetAviso(i); pintarObjetivos(); guardar(); render();
+  };
+  inp.onchange = () => {
+    const v = parseFloat(inp.value);
+    if (isNaN(v)) return;
+    cfg.objetivos[i] = deUnidad(v);
+    cfg.presets[i] = PRESETS.length - 1;
+    sel.value = cfg.presets[i];
+    resetAviso(i); guardar(); render();
+  };
+  contSondas.appendChild(el);
+  return el;
+});
+const resetAviso = i => { yaAviso[i] = {}; };
+function pintarObjetivos() {
+  tarjetas.forEach((el, i) => {
+    el.querySelector(".valor").value = Math.round(aUnidad(cfg.objetivos[i]));
+    el.querySelectorAll(".preset option").forEach((o, k) => {
+      const [n, t] = PRESETS[k]; o.textContent = t ? `${n} (${Math.round(aUnidad(t))}°)` : n;
+    });
+  });
+}
+
+// ---------- controles ----------
+const btnUnidad = document.getElementById("btnUnidad");
+btnUnidad.onclick = () => { cfg.unidad = cfg.unidad === "C" ? "F" : "C"; guardar(); pintarObjetivos(); render(); };
+const btnSonido = document.getElementById("btnSonido");
+async function activarAvisos() {
+  avisosActivos = true;
+  audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+  await audio.resume();
+  btnSonido.textContent = "🔔 Avisos activos";
+}
+btnSonido.onclick = async () => {
+  avisosActivos = !avisosActivos;
+  if (avisosActivos) {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    await audio.resume();
+    pitido(880, 0.15);
+    if ("Notification" in window && Notification.permission === "default") {
+      try { await Notification.requestPermission(); } catch {}
+    }
+  }
+  btnSonido.textContent = avisosActivos ? "🔔 Avisos activos" : "🔕 Activar avisos";
+};
+document.getElementById("selDispositivo").onchange = e => { actual = e.target.value; render(); };
+document.getElementById("selRango").onchange = dibujar;
+
+function pitido(freq, dur, veces = 1) {
+  if (!audio) return;
+  for (let k = 0; k < veces; k++) {
+    const t0 = audio.currentTime + k * dur * 2;
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = freq; o.type = "square";
+    g.gain.setValueAtTime(0.15, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    o.connect(g).connect(audio.destination); o.start(t0); o.stop(t0 + dur);
+  }
+}
+function notificar(texto) {
+  if ("Notification" in window && Notification.permission === "granted" && document.hidden) {
+    try { new Notification("Termómetro", { body: texto }); } catch {}
+  }
+  if (navigator.vibrate) navigator.vibrate([300, 100, 300]);
+}
+
+// ---------- cálculos ----------
+function pendiente(i) {           // °C por segundo, regresión de los últimos 5 min
+  const h = (historial[actual] || []).filter(p => p[i + 1] != null);
+  if (h.length < 4) return null;
+  const fin = h[h.length - 1][0];
+  const pts = h.filter(p => p[0] >= fin - 300);
+  if (pts.length < 4) return null;
+  const n = pts.length, mx = pts.reduce((s, p) => s + p[0], 0) / n, my = pts.reduce((s, p) => s + p[i + 1], 0) / n;
+  let num = 0, den = 0;
+  for (const p of pts) { num += (p[0] - mx) * (p[i + 1] - my); den += (p[0] - mx) ** 2; }
+  return den ? num / den : null;
+}
+const fmtMin = s => s < 60 ? "< 1 min" : s < 3600 ? `~${Math.round(s / 60)} min` : `~${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min`;
+
+// ---------- render ----------
+function render() {
+  btnUnidad.textContent = "°" + cfg.unidad;
+  const d = dispositivos.find(x => x.direccion === actual);
+  const alertas = [];
+  tarjetas.forEach((el, i) => {
+    const s = d?.sondas[i], t = s?.temp, obj = cfg.objetivos[i];
+    const tempEl = el.querySelector(".temp");
+    if (t == null) {
+      tempEl.className = "temp vacia";
+      tempEl.textContent = d ? "Sonda desconectada" : "Sin datos";
+    } else {
+      tempEl.className = "temp";
+      tempEl.innerHTML = `${aUnidad(t).toFixed(1)}<small>°${cfg.unidad}</small>`;
+    }
+    el.querySelector(".alarmaDisp").textContent = s?.alarma ? `🔔 ${fmt(s.alarma, 0)} en equipo` : "";
+    el.querySelector(".barra div").style.width = t == null ? 0 : Math.min(100, t / obj * 100) + "%";
+    const falta = el.querySelector(".falta"), eta = el.querySelector(".eta");
+    el.classList.remove("alerta");
+    if (t == null) { falta.textContent = ""; eta.textContent = ""; return; }
+    if (t >= obj) {
+      falta.textContent = `✅ ¡Listo! (objetivo ${fmt(obj, 0)})`; eta.textContent = "";
+      el.classList.add("alerta");
+      alertas.push(`Sonda ${i + 1} llegó a ${fmt(t)}`);
+      if (!yaAviso[i].listo) { yaAviso[i].listo = true; pitido(1200, 0.25, 6); notificar(`Sonda ${i + 1} llegó a ${fmt(t)} — ¡listo!`); }
+    } else {
+      const dif = obj - t;
+      falta.textContent = `Faltan ${(cfg.unidad === "F" ? dif * 9 / 5 : dif).toFixed(1)}° para ${fmt(obj, 0)}`;
+      const m = pendiente(i);
+      eta.textContent = m && m > 0.0003 ? `⏱ ${fmtMin(dif / m)}` : "";
+      if (dif <= 3 && !yaAviso[i].previo) { yaAviso[i].previo = true; pitido(660, 0.2, 2); notificar(`Sonda ${i + 1} casi lista: ${fmt(t)}`); }
+      if (dif > 5) resetAviso(i);
+    }
+  });
+  const av = document.getElementById("aviso");
+  av.textContent = alertas.join(" · ");
+  av.classList.toggle("ver", alertas.length > 0);
+  dibujar();
+}
+
+function dibujar() {
+  const cv = document.getElementById("canvas"), dpr = devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const c = cv.getContext("2d"); c.scale(dpr, dpr); c.clearRect(0, 0, W, H);
+  const rango = +document.getElementById("selRango").value;
+  const ahora = Date.now() / 1000;
+  const h = (historial[actual] || []).filter(p => p[0] >= ahora - rango);
+  const izq = 40, der = 8, arr = 8, abj = 22;
+  c.font = "12px system-ui"; c.fillStyle = css("--muted");
+  if (h.length < 2) { c.fillText("Esperando datos…", W / 2 - 50, H / 2); return; }
+  const vals = h.flatMap(p => [p[1], p[2]]).filter(v => v != null).map(aUnidad);
+  cfg.objetivos.forEach(o => vals.push(aUnidad(o)));
+  let lo = Math.floor(Math.min(...vals) / 10) * 10, hi = Math.ceil(Math.max(...vals) / 10) * 10;
+  if (hi - lo < 20) hi = lo + 20;
+  const x = t => izq + (t - (ahora - rango)) / rango * (W - izq - der);
+  const y = v => arr + (1 - (v - lo) / (hi - lo)) * (H - arr - abj);
+  c.strokeStyle = "#3a322c"; c.lineWidth = 1;
+  const paso = (hi - lo) > 100 ? 50 : (hi - lo) > 40 ? 20 : 10;
+  for (let v = lo; v <= hi; v += paso) {
+    c.beginPath(); c.moveTo(izq, y(v)); c.lineTo(W - der, y(v)); c.stroke();
+    c.fillText(v + "°", 4, y(v) + 4);
+  }
+  const marcas = 4;
+  for (let k = 0; k <= marcas; k++) {
+    const t = ahora - rango + rango * k / marcas;
+    const s = new Date(t * 1000).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+    c.fillText(s, Math.min(W - 40, Math.max(izq, x(t) - 16)), H - 4);
+  }
+  [0, 1].forEach(i => {
+    const col = css(COLORES[i]);
+    c.strokeStyle = col; c.setLineDash([5, 5]); c.globalAlpha = .5;
+    c.beginPath(); c.moveTo(izq, y(aUnidad(cfg.objetivos[i]))); c.lineTo(W - der, y(aUnidad(cfg.objetivos[i]))); c.stroke();
+    c.setLineDash([]); c.globalAlpha = 1; c.lineWidth = 2.5; c.beginPath();
+    let dentro = false;
+    for (const p of h) {
+      if (p[i + 1] == null) { dentro = false; continue; }
+      const px = x(p[0]), py = y(aUnidad(p[i + 1]));
+      dentro ? c.lineTo(px, py) : c.moveTo(px, py); dentro = true;
+    }
+    c.stroke(); c.lineWidth = 1;
+  });
+}
+addEventListener("resize", dibujar);
+
+// ---------- datos ----------
+const UUID_H5182 = "00008251-0000-1000-8000-00805f9b34fb";
+const lineasLog = [];
+function log(...a) {
+  const s = `[${new Date().toLocaleTimeString("es", { hour12: false })}] ` + a.map(x => typeof x === "string" ? x : JSON.stringify(x)).join(" ");
+  lineasLog.push(s); if (lineasLog.length > 200) lineasLog.shift();
+  const el = document.getElementById("log"); el.textContent = lineasLog.join("\n"); el.scrollTop = 1e9;
+}
+document.getElementById("btnCopiar").onclick = async () => {
+  try { await navigator.clipboard.writeText(lineasLog.join("\n")); document.getElementById("btnCopiar").textContent = "Copiado"; }
+  catch { const r = document.createRange(); r.selectNodeContents(document.getElementById("log")); getSelection().removeAllRanges(); getSelection().addRange(r); }
+};
+const hexDe = u => Array.from(u, b => b.toString(16).padStart(2, "0")).join(" ");
+
+// El historial se guarda en el teléfono por si Safari recarga la página.
+try { Object.assign(historial, JSON.parse(localStorage.getItem("govee-h5182-hist") || "{}")); } catch {}
+let ultimoGuardado = 0;
+function guardarHistorial() {
+  if (Date.now() - ultimoGuardado < 30000) return;
+  ultimoGuardado = Date.now();
+  try { localStorage.setItem("govee-h5182-hist", JSON.stringify(historial)); } catch {}
+}
+
+// Decodifica los 17 bytes que el H5182 pone en sus anuncios (formato de govee-ble).
+function decodificar(mfr) {
+  if (!mfr) return null;
+  for (const [id, dv] of mfr) {
+    let u = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
+    if (u.length > 25) u = u.slice(0, u.length - 25);
+    if (u.length !== 17) continue;
+    const v = new DataView(u.buffer, u.byteOffset, u.byteLength);
+    const t = o => { const x = v.getInt16(o, false); return x < 0 ? null : x / 100; };
+    const a = o => { const x = v.getInt16(o, false); return x <= 0 ? null : x / 100; };
+    return { id, raw: hexDe(u), sondas: [{ temp: t(8), alarma: a(10) }, { temp: t(13), alarma: a(15) }] };
+  }
+  return null;
+}
+
+const porId = {};
+let errorBT = null, primerAnuncio = true;
+function alAnuncio(e) {
+  const r = decodificar(e.manufacturerData);
+  const nombreAnuncio = e.name || e.device?.name || "";
+  const esGovee = r && (/H5182|Govee|GV/i.test(nombreAnuncio) || (e.uuids || []).map(String).some(u => u.toLowerCase() === UUID_H5182) || porId[e.device?.id]);
+  if (!esGovee) return;
+  const id = e.device?.id || "h5182";
+  const ahora = Date.now() / 1000;
+  const d = porId[id] = porId[id] || { direccion: id, nombre: "H5182", ultimaMuestra: 0 };
+  if (/H5182/i.test(nombreAnuncio)) d.nombre = nombreAnuncio.replace(/_/g, " ").replace(/^Govee /, "");
+  Object.assign(d, { sondas: r.sondas, rssi: e.rssi, visto: ahora });
+  if (primerAnuncio) { primerAnuncio = false; log("termómetro encontrado", { nombre: nombreAnuncio, id, mfr: "0x" + r.id.toString(16), raw: r.raw }); }
+  if (ahora - d.ultimaMuestra >= 5) {
+    d.ultimaMuestra = ahora;
+    const h = historial[id] = historial[id] || [];
+    h.push([ahora, r.sondas[0].temp, r.sondas[1].temp]);
+    while (h.length && h[0][0] < ahora - 21600) h.shift();
+    guardarHistorial();
+  }
+}
+
+let escaneo = null, dispositivoWatch = null, wakeLock = null;
+async function mantenerPantalla() {
+  try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && escaneo) mantenerPantalla(); });
+
+async function conectar() {
+  const bt = navigator.bluetooth;
+  errorBT = null;
+  activarAvisos().catch(() => {});
+  mantenerPantalla();
+  if (!bt) { errorBT = "Este navegador no tiene Bluetooth. Abre la página en Safari con la extensión Beacio activada."; log(errorBT); return actualizar(); }
+  bt.removeEventListener("advertisementreceived", alAnuncio);
+  bt.addEventListener("advertisementreceived", alAnuncio);
+  if (bt.requestLEScan) {
+    try {
+      escaneo = await bt.requestLEScan({ filters: [{ services: [UUID_H5182] }, { namePrefix: "Govee" }, { namePrefix: "GVH" }], keepRepeatedDevices: true });
+      log("escaneo con filtros iniciado", { activo: escaneo?.active }); return actualizar();
+    } catch (e) { log("escaneo con filtros falló:", `${e.name}: ${e.message}`); }
+    try {
+      escaneo = await bt.requestLEScan({ acceptAllAdvertisements: true, keepRepeatedDevices: true });
+      log("escaneo abierto iniciado", { activo: escaneo?.active }); return actualizar();
+    } catch (e) { log("escaneo abierto falló:", `${e.name}: ${e.message}`); errorBT = e.message; }
+  }
+  // Plan B: elegir el termómetro y escuchar sus anuncios.
+  try {
+    const dev = await bt.requestDevice({ filters: [{ services: [UUID_H5182] }, { namePrefix: "Govee" }, { namePrefix: "GVH" }], optionalManufacturerData: [0x3631, 0x2730] });
+    dev.addEventListener("advertisementreceived", alAnuncio);
+    await dev.watchAdvertisements();
+    dispositivoWatch = dev; escaneo = { active: true };
+    errorBT = null; log("escuchando anuncios de", dev.name);
+  } catch (e) { log("plan B falló:", `${e.name}: ${e.message}`); errorBT = errorBT || e.message; }
+  actualizar();
+}
+document.getElementById("btnConectar").onclick = conectar;
+
+function actualizar() {
+  const punto = document.getElementById("punto"), txt = document.getElementById("estadoTxt");
+  const ahora = Date.now() / 1000;
+  dispositivos = Object.values(porId).map(d => ({ ...d, hace: ahora - d.visto }));
+  {
+    const sel = document.getElementById("selDispositivo");
+    sel.hidden = dispositivos.length < 2;
+    if (sel.options.length !== dispositivos.length) {
+      sel.innerHTML = ""; dispositivos.forEach(d => sel.add(new Option(d.nombre, d.direccion)));
+    }
+    if (!dispositivos.some(d => d.direccion === actual)) actual = dispositivos[0]?.direccion ?? null;
+    sel.value = actual ?? "";
+    const d = dispositivos.find(x => x.direccion === actual);
+    const btn = document.getElementById("btnConectar");
+    btn.hidden = !!d && d.hace < 60;
+    if (errorBT && !d) { punto.className = "punto mal"; txt.textContent = `Bluetooth: ${errorBT}`; }
+    else if (!escaneo && !d) { punto.className = "punto"; txt.textContent = "Toca «Conectar» para buscar el termómetro"; }
+    else if (!d) { punto.className = "punto"; txt.textContent = "Buscando termómetro… (enciéndelo y acércalo)"; }
+    else if (d.hace > 60) { punto.className = "punto mal"; txt.textContent = `${d.nombre} · sin señal hace ${Math.round(d.hace)} s`; }
+    else { punto.className = "punto ok"; txt.textContent = `${d.nombre} · señal ${d.rssi} dBm · hace ${Math.round(d.hace)} s`; }
+  }
+  render();
+}
+
+pintarObjetivos();
+actualizar();
+setInterval(actualizar, 2000);
+</script>
+</body>
+</html>
