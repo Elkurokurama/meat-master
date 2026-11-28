@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101214"><title>Meat Master · BLE Ads</title>
+<style>
+:root{color-scheme:dark;--bg:#101214;--panel:#1b2024;--line:#343c41;--muted:#9ba5aa;--orange:#ff8a24;--green:#51d69a}
+*{box-sizing:border-box}body{margin:0;padding:calc(20px + env(safe-area-inset-top)) 16px 32px;background:radial-gradient(ellipse at 50% -10%,#30251b,#101214 50%);color:#f5f5f3;font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-width:680px;margin-inline:auto}
+.brand{font-size:14px;font-weight:900;letter-spacing:2px;color:var(--orange)}h1{font-size:27px;margin:12px 0 4px}.sub,.small{font-size:12px;color:var(--muted);line-height:1.5}
+.notice{background:#302519;border:1px solid #684523;border-radius:12px;padding:12px;font-size:12px;line-height:1.5;color:#ffdbb7;margin:14px 0}
+button{border:0;border-radius:12px;padding:15px;font-size:13px;font-weight:850;width:100%;background:var(--orange);color:#21150b;margin:5px 0}.secondary{background:#2a3136;color:white;border:1px solid #424b50}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}.label{font-size:10px;letter-spacing:1px;color:var(--muted);font-weight:800;margin-bottom:8px}
+#status{font-size:13px;line-height:1.5}#log{white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.55 ui-monospace,monospace;color:#d3dadd;max-height:48vh;overflow:auto}
+</style></head>
+<body>
+<div class="brand">MEAT MASTER / H5182</div><h1>Lectura Bluetooth en vivo</h1><div class="sub">Captura de anuncios BLE · sin conectar GATT ni enviar comandos</div>
+<div class="notice">El H5182 publica las temperaturas dentro de sus anuncios Bluetooth. Esta prueba escucha esos anuncios y guarda los datos en hexadecimal para identificar el formato. No modifica el termómetro.</div>
+<button id="start">BUSCAR Govee H5182</button><button id="stop" class="secondary" disabled>DETENER ESCUCHA</button>
+<div class="card"><div class="label">ESTADO</div><div id="status">Pulsa Buscar y selecciona Govee_H5182_366D.</div></div>
+<div class="card"><div class="label">ANUNCIOS RECIBIDOS</div><div id="count">0</div></div>
+<div class="card"><div class="label">DATOS BLUETOOTH</div><div id="log">Esperando…</div></div>
+<div class="small">Mantén esta página abierta y en primer plano durante la prueba. Si aparece un error indicando que watchAdvertisements no está disponible, envíame una captura: significará que la extensión beacio no expone esa función.</div>
+<script>
+let device=null,count=0,watching=false;
+const $=id=>document.getElementById(id);
+function log(s){$('log').textContent=new Date().toLocaleTimeString()+'  '+s+'\\n'+$('log').textContent}
+function bytes(view){return [...new Uint8Array(view.buffer,view.byteOffset,view.byteLength)].map(x=>x.toString(16).padStart(2,'0')).join(' ').toUpperCase()}
+function stop(){if(device){try{device.removeEventListener('advertisementreceived',onAd)}catch(e){}}watching=false;$('stop').disabled=true;$('start').disabled=false;$('status').textContent='Escucha detenida.'}
+function onAd(e){
+ count++;$('count').textContent=String(count);
+ let lines=[`ANUNCIO #${count} · ${e.device?.name||device?.name||'Govee'} · RSSI ${e.rssi??'?'}`];
+ if(e.uuids?.length)lines.push('UUIDs: '+e.uuids.join(', '));
+ if(e.txPower!==undefined)lines.push('TX Power: '+e.txPower);
+ if(e.manufacturerData){for(const [id,data] of e.manufacturerData.entries())lines.push('Manufacturer '+id+': '+bytes(data))}
+ if(e.serviceData){for(const [id,data] of e.serviceData.entries())lines.push('Service '+id+': '+bytes(data))}
+ log(lines.join('\\n'));
+}
+$('start').onclick=async()=>{
+ $('start').disabled=true;
+ try{
+  if(!navigator.bluetooth)throw Error('Web Bluetooth no está disponible. Comprueba Safari + beacio.');
+  if(!('watchAdvertisements' in BluetoothDevice.prototype))throw Error('Este navegador/extensión no ofrece watchAdvertisements(). No podemos leer anuncios BLE desde esta página.');
+  $('status').textContent='Selecciona el Govee H5182…';
+  device=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'Govee_H5182'}],optionalServices:['00010203-0405-0607-0809-0a0b0c0d1910']});
+  device.addEventListener('advertisementreceived',onAd);
+  await device.watchAdvertisements();
+  watching=true;$('stop').disabled=false;
+  $('status').textContent='Escuchando anuncios de '+device.name+'. Mantén la página abierta durante 30 segundos.';
+  log('Escucha de anuncios iniciada para '+device.name);
+ }catch(e){$('status').textContent=e.message;log('ERROR '+e.name+': '+e.message);$('start').disabled=false}
+};
+$('stop').onclick=stop;
+</script></body></html>
